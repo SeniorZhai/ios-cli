@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ios-cli"
+version = "0.1.0"
+description = "Agent-friendly iOS physical device CLI built on pymobiledevice3, xcrun devicectl, xcodebuild, and macOS Vision OCR"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "SeniorZhai" }]
+requires-python = ">=3.11"
+dependencies = [
+    "pymobiledevice3>=11.50.3",
+    "typer>=0.29.0",
+    "rich>=15.0.0",
+    "pydantic>=2.0.0",
+    "pillow>=10.0.0",
+    "packaging>=23.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/SeniorZhai/ios-cli"
+Repository = "https://github.com/SeniorZhai/ios-cli"
+
+[project.scripts]
+ios = "ios_cli.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ios_cli = ["vision/vision_ocr.swift", "skill/SKILL.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
