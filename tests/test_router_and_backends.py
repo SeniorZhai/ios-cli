@@ -24,8 +24,8 @@ from ios_cli.router import open_rsd_tunnel, resolve_udid
 # ---------------------------------------------------------------------------
 def test_resolve_udid_single_empty_ambiguous_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("IOS_UDID", raising=False)
-    d1 = DeviceSummary(udid="TEST-UDID-0001", name="Test Phone 1")
-    d2 = DeviceSummary(udid="TEST-UDID-0002", name="Test Phone 2")
+    d1 = DeviceSummary(udid="TEST-UDID-0001", name="Test Phone 1", reality="physical")
+    d2 = DeviceSummary(udid="TEST-UDID-0002", name="Test Phone 2", reality="physical")
 
     assert resolve_udid(None, [d1]) == "TEST-UDID-0001"
 
@@ -40,6 +40,18 @@ def test_resolve_udid_single_empty_ambiguous_and_env(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setenv("IOS_UDID", "TEST-UDID-0002")
     assert resolve_udid(None, [d1, d2]) == "TEST-UDID-0002"
+
+
+def test_missing_reality_requires_explicit_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("IOS_UDID", raising=False)
+    unknown = DeviceSummary(udid="UNKNOWN")
+    phone = DeviceSummary(udid="PHONE", reality="physical")
+
+    with pytest.raises(IosCliError) as exc:
+        resolve_udid(None, [unknown])
+    assert exc.value.code == "DEVICE_NOT_FOUND"
+    assert resolve_udid(None, [unknown, phone]) == "PHONE"
+    assert resolve_udid("UNKNOWN", [unknown, phone]) == "UNKNOWN"
 
 
 def test_resolve_udid_auto_selects_physical_only_and_keeps_explicit_simulator(monkeypatch: pytest.MonkeyPatch) -> None:

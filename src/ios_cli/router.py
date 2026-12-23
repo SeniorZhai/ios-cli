@@ -12,10 +12,6 @@ from ios_cli.models import DeviceSummary, ExitCode, IosCliError, TransportMode
 from ios_cli.security.redact import redact_text
 
 
-def _is_physical_device(device: DeviceSummary) -> bool:
-    return device.reality is None or device.reality.strip().lower() == "physical"
-
-
 def resolve_udid(
     explicit_udid: Optional[str],
     devices: list[DeviceSummary],
@@ -35,13 +31,13 @@ def resolve_udid(
             hint="Run `ios devices` to inspect connected devices and their UDIDs.",
         )
 
-    physical_devices = [d for d in devices if _is_physical_device(d)]
+    physical_devices = [d for d in devices if (d.reality or "").strip().lower() == "physical"]
     if len(physical_devices) == 0:
         if devices:
             raise IosCliError(
                 ExitCode.DEVICE_OR_ENV_ERROR,
                 "DEVICE_NOT_FOUND",
-                "No physical iOS device found (only non-physical devices detected).",
+                "No listed iOS device is marked as physical.",
                 hint="Connect a paired physical iPhone via USB or Wi-Fi, or pass --udid <udid> explicitly.",
                 retryable=True,
             )
