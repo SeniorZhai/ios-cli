@@ -36,7 +36,7 @@ from ios_cli.skill.installer import install_skills, read_skill_markdown
 from ios_cli.vision.annotate import annotate_screenshot, load_regions_metadata, resolve_target
 from ios_cli.vision.coords import to_hid
 from ios_cli.vision.ocr import run_vision_ocr
-from ios_cli.workflows import CoreDevice, workflow
+from ios_cli.workflows import CoreDevice, WaitBudget, workflow
 
 
 @dataclass
@@ -48,7 +48,36 @@ class CliConfig:
     redact_device_udid: bool = False
 
 
+class IosGroup(typer.core.TyperGroup):
+    def parse_args(self, ctx, args):
+        ctx.meta["json_requested"] = "--json" in args
+        try:
+            return super().parse_args(ctx, args)
+        except typer.core._click.exceptions.UsageError as exc:
+            self._usage_error(ctx, exc)
+
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except typer.core._click.exceptions.UsageError as exc:
+            self._usage_error(ctx, exc)
+
+    def _usage_error(self, ctx, exc):
+        if not ctx.meta.get("json_requested"):
+            raise exc
+        ctx.obj = ctx.obj or CliConfig()
+        target = exc.ctx or ctx
+        names = []
+        while target.parent:
+            names.append(target.info_name)
+            target = target.parent
+        command = ".".join(reversed(names)) or "ios"
+        _fail(ctx, command, IosCliError(ExitCode.VALIDATION_ERROR, "INVALID_ARGUMENTS",
+                                       "Invalid arguments. Check command help."), as_json_override=True)
+
+
 app = typer.Typer(
+    cls=IosGroup,
     name="ios",
     help="Agent-friendly physical iOS device CLI.",
     no_args_is_help=True,
@@ -384,10 +413,11 @@ def _workflow(ctx: typer.Context, as_json: bool, **options: Any) -> None:
     phone = None
     udid = None
     try:
-        ctl = DeviceCtlBackend(timeout=cfg.timeout)
+        budget = WaitBudget(options["timeout"]) if "timeout" in options else None
+        ctl = DeviceCtlBackend(timeout=cfg.timeout, runner=budget.run if budget else None)
         udid = _resolve_device_udid(cfg, ctl)
         phone = CoreDevice(ctl, udid, cfg.transport)
-        result = workflow(phone, ctx.info_name, **options)
+        result = workflow(phone, ctx.info_name, budget=budget, **options)
         _emit(ctx, command, data=result, udid=udid, transport=phone.transport, as_json_override=as_json)
     except IosCliError as exc:
         _fail(ctx, command, exc, udid=udid, transport=phone.transport if phone else None, as_json_override=as_json)
@@ -438,6 +468,13 @@ def cmd_scroll(
     """Scroll once or walk a list until a match, two unchanged frames or the limit."""
     _workflow(ctx, as_json, text=until, exact=exact, nth=nth, direction=direction, collect=collect,
               max_scrolls=max_scrolls, amount=amount, interval=interval, region=region, orientation=orientation)
+
+
+@input_app.command("back")
+def cmd_back(ctx: typer.Context, as_json: JsonOption = False) -> None:
+    """Report that iOS has no system Back command."""
+    error = IosCliError(ExitCode.VALIDATION_ERROR, "UNSUPPORTED_CAPABILITY", "iOS has no system Back command.")
+    _fail(ctx, "input.back", error, as_json_override=as_json)
 
 
 @input_app.command("home")
@@ -690,6 +727,8 @@ def cmd_input_text(
         res, tname = asyncio.run(_run())
         _emit(ctx, "input.text", data=res, udid=udid, transport=tname, as_json_override=as_json)
     except IosCliError as exc:
+        if secret and exc.code != "EMPTY_TEXT":
+            exc = IosCliError(exc.exit_code, exc.code, "Secret input failed. Verify focus and input mode.")
         _fail(ctx, "input.text", exc, udid=udid, transport=tname, as_json_override=as_json)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -17,6 +18,28 @@ from ios_cli.models import CoordSystem, ExitCode, IosCliError, Orientation, Swip
 from ios_cli.router import open_rsd_tunnel
 from ios_cli.vision.coords import resolve_orientation, to_hid
 from ios_cli.vision.ocr import run_vision_ocr
+
+
+class WaitBudget:
+    """Include capture, cold compilation and OCR subprocesses in the polling timeout."""
+
+    def __init__(self, seconds: float):
+        if not math.isfinite(seconds) or seconds <= 0:
+            raise IosCliError(ExitCode.VALIDATION_ERROR, "INVALID_TIMEOUT", "Use a positive finite timeout.")
+        self.deadline = time.monotonic() + seconds
+        self.visible = []
+
+    def run(self, *args, **kwargs):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise _miss(self.visible, "Wait timed out")
+        kwargs["timeout"] = min(remaining, kwargs["timeout"])
+        try:
+            return subprocess.run(*args, **kwargs)
+        except subprocess.TimeoutExpired as exc:
+            if remaining > kwargs["timeout"]:
+                raise
+            raise _miss(self.visible, "Wait timed out") from exc
 
 
 class Phone(Protocol):
@@ -93,7 +116,7 @@ def _region(value: str) -> tuple[float, float, float, float]:
                       "Use normalized left,top,right,bottom in 0..1, with positive width and height.")
 
 
-def _frame(phone: Phone, bounds: tuple, orientation: Orientation | None, *, ocr: bool):
+def _frame(phone: Phone, bounds: tuple, orientation: Orientation | None, *, ocr: bool, budget: WaitBudget | None):
     with tempfile.TemporaryDirectory(prefix="ios-screen-") as directory:
         path = Path(directory) / "frame.png"
         phone.capture(path)
@@ -108,7 +131,7 @@ def _frame(phone: Phone, bounds: tuple, orientation: Orientation | None, *, ocr:
                 signature = (crop.size, crop.convert("RGB").tobytes())
         except OSError as exc:
             raise IosCliError(ExitCode.EXECUTION_ERROR, "INVALID_CAPTURE", "Cannot read screenshot.") from exc
-        regions = run_vision_ocr(path)["regions"] if ocr else []
+        regions = run_vision_ocr(path, runner=budget.run if budget else None)["regions"] if ocr else []
         boxes = []
         for region in regions:
             x, y = region["center_px"]
@@ -137,7 +160,7 @@ def _miss(visible: list[str], reason: str, **extra) -> IosCliError:
 def workflow(phone: Phone, action: str, *, text: str | None = None, exact: bool = False, nth: int = 1,
              region: str = "0,0,1,1", orientation: Orientation | None = None, timeout: float = 10,
              interval: float = 0.5, direction: SwipeDirection = SwipeDirection.DOWN, amount: float = 0.5,
-             max_scrolls: int = 10, collect: bool = False) -> dict[str, Any]:
+             max_scrolls: int = 10, collect: bool = False, budget: WaitBudget | None = None) -> dict[str, Any]:
     if (text is not None and not text.strip()) or nth < 1:
         raise IosCliError(ExitCode.VALIDATION_ERROR, "INVALID_TARGET", "Provide non-empty text and --nth >= 1.")
     if action in ("home", "app-switcher"):
@@ -151,7 +174,7 @@ def workflow(phone: Phone, action: str, *, text: str | None = None, exact: bool 
                           "Use positive times, --amount in (0, 0.95] and --max-scrolls >= 0.")
     bounds = _region(region)
     left, top, right, bottom = bounds
-    deadline = time.monotonic() + timeout
+    deadline = budget.deadline if budget else time.monotonic() + timeout
     previous = None
     stale = scrolls = 0
     items = {}
@@ -160,8 +183,10 @@ def workflow(phone: Phone, action: str, *, text: str | None = None, exact: bool 
     while True:
         if waiting and time.monotonic() >= deadline:
             raise _miss(visible, "Wait timed out")
-        frame, signature = _frame(phone, bounds, orientation, ocr=action != "wait-stable")
+        frame, signature = _frame(phone, bounds, orientation, ocr=action != "wait-stable", budget=budget)
         visible = [box["text"] for box in frame["regions"]]
+        if budget:
+            budget.visible = visible
         if waiting and time.monotonic() > deadline:
             raise _miss(visible, "Wait timed out")
         if action == "read":

@@ -53,7 +53,7 @@ def frames(monkeypatch, pages, size=(100, 200)):
         color, labels = next(current)
         Image.new("RGB", size, color).save(path)
 
-    def ocr(path):
+    def ocr(path, **kwargs):
         return {"regions": [
             {"text": label, "center_px": [50, y], "bbox_px": [40, y-5, 60, y+5], "confidence": 0.99}
             for y, label in enumerate(labels, 20)
@@ -124,3 +124,68 @@ def test_open(monkeypatch):
     apps.pop()
     assert invoke("app", "open", "example")["data"]["bundle_id"] == "org.a"
     assert calls == [(("fake", "org.a"), {"terminate_existing": False})]
+
+
+def test_wait_timeout_includes_capture(monkeypatch):
+    import subprocess
+
+    def slow(cmd, **kwargs):
+        assert kwargs["timeout"] <= 0.5
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(workflows.subprocess, "run", slow)
+    monkeypatch.setattr(DeviceCtlBackend, "capture_screenshot",
+                        lambda self, udid, path: self._runner(["fake"], timeout=60))
+    assert invoke("screen", "wait-stable", "--timeout", "0.5", code=6)["error"]["code"] == "TARGET_MISSED"
+
+
+def test_core_secret_failure_and_uninstall(monkeypatch):
+    from ios_cli.models import ExitCode, IosCliError
+
+    async def fail(self, rsd, text, **params):
+        raise IosCliError(ExitCode.EXECUTION_ERROR, "INPUT_FAILED", f"bad {text}", hint=text)
+
+    monkeypatch.setattr(Pmd3Backend, "type_text", fail)
+    assert "fake_password" not in str(invoke("input", "text", "fake_password", "--secret", code=5))
+    invoke("app", "uninstall", "example", code=7)
+
+
+@pytest.mark.parametrize(("args", "command"), [
+    (["input", "scroll", "west", "--json"], "input.scroll"),
+    (["--json", "screen", "wait-text", "Test", "--timeout", "bad"], "screen.wait-text"),
+    (["--transport", "bad", "state", "--json"], "ios"),
+])
+def test_invalid_json_arguments(args, command):
+    result = CliRunner().invoke(cli.app, args)
+    assert result.exit_code == 2
+    body = json.loads(result.stdout)
+    assert body["command"] == command
+    assert body["ok"] is False and body["error"]["code"] == "INVALID_ARGUMENTS"
+
+
+def test_back_is_unsupported_without_a_gesture(offline):
+    assert invoke("input", "back", code=2)["error"]["code"] == "UNSUPPORTED_CAPABILITY"
+    assert not offline
+
+
+def test_wait_text_limits_ocr_and_keeps_last_visible_text(monkeypatch):
+    import subprocess
+
+    frames(monkeypatch, [(0, []), (1, [])])
+    timeouts = []
+
+    def ocr(path, *, runner):
+        return runner(["fake-ocr"], timeout=60)
+
+    def slow(cmd, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        if len(timeouts) == 1:
+            return {"regions": [{"text": "Loading", "center_px": [50, 20], "bbox_px": [40, 10, 60, 30],
+                                 "confidence": 1.0}]}
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(workflows, "run_vision_ocr", ocr)
+    monkeypatch.setattr(workflows.subprocess, "run", slow)
+    body = invoke("screen", "wait-text", "Done", "--timeout", "2", "--interval", ".001", code=6)
+    assert 0 < timeouts[1] < timeouts[0] <= 2
+    assert body["data"]["visible"] == ["Loading"]

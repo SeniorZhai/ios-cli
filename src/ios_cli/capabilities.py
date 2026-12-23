@@ -19,6 +19,7 @@ COMMAND_BACKENDS: dict[str, str] = {
     "input tap-text": "devicectl+vision+pymobiledevice3",
     "input long-press": "pymobiledevice3",
     "input scroll": "devicectl+vision+pymobiledevice3",
+    "input back": "unsupported",
     "input home": "pymobiledevice3",
     "input app-switcher": "pymobiledevice3",
     "app open": "devicectl",
