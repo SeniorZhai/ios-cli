@@ -36,6 +36,7 @@ from ios_cli.skill.installer import install_skills, read_skill_markdown
 from ios_cli.vision.annotate import annotate_screenshot, load_regions_metadata, resolve_target
 from ios_cli.vision.coords import to_hid
 from ios_cli.vision.ocr import run_vision_ocr
+from ios_cli.workflows import CoreDevice, workflow
 
 
 @dataclass
@@ -126,7 +127,7 @@ def _fail(
             command=command,
             udid=display_udid,
             transport=transport,
-            data=None,
+            data=redact_obj(exc.data),
             error=detail,
         )
         typer.echo(envelope.model_dump_json(indent=2))
@@ -370,6 +371,99 @@ def cmd_screen_resolve(
 # ---------------------------------------------------------------------------
 # input subcommands
 # ---------------------------------------------------------------------------
+JsonOption = Annotated[bool, typer.Option("--json", help="Emit a JSON envelope.")]
+RegionOption = Annotated[str, typer.Option("--region", help="Normalized left,top,right,bottom.")]
+OrientationOption = Annotated[Optional[Orientation], typer.Option("--orientation", help="Screen orientation.")]
+ExactOption = Annotated[bool, typer.Option("--exact", help="Match the entire label, ignoring case.")]
+NthOption = Annotated[int, typer.Option("--nth", help="Occurrence in reading order, starting at 1.")]
+
+
+def _workflow(ctx: typer.Context, as_json: bool, **options: Any) -> None:
+    cfg = _cfg(ctx)
+    command = f"{ctx.parent.info_name}.{ctx.info_name}"
+    phone = None
+    udid = None
+    try:
+        ctl = DeviceCtlBackend(timeout=cfg.timeout)
+        udid = _resolve_device_udid(cfg, ctl)
+        phone = CoreDevice(ctl, udid, cfg.transport)
+        result = workflow(phone, ctx.info_name, **options)
+        _emit(ctx, command, data=result, udid=udid, transport=phone.transport, as_json_override=as_json)
+    except IosCliError as exc:
+        _fail(ctx, command, exc, udid=udid, transport=phone.transport if phone else None, as_json_override=as_json)
+
+
+@screen_app.command("read")
+def cmd_read(ctx: typer.Context, region: RegionOption = "0,0,1,1", orientation: OrientationOption = None,
+             as_json: JsonOption = False) -> None:
+    """Read visible labels and their tap centers in screenshot pixels."""
+    _workflow(ctx, as_json, region=region, orientation=orientation)
+
+
+@screen_app.command("wait-text")
+def cmd_wait_text(ctx: typer.Context, text: str, exact: ExactOption = False, nth: NthOption = 1,
+                  timeout: float = 10, interval: float = 0.5, region: RegionOption = "0,0,1,1",
+                  orientation: OrientationOption = None, as_json: JsonOption = False) -> None:
+    """Wait for a label within a timeout in seconds."""
+    _workflow(ctx, as_json, text=text, exact=exact, nth=nth, timeout=timeout, interval=interval,
+              region=region, orientation=orientation)
+
+
+@screen_app.command("wait-stable")
+def cmd_wait_stable(ctx: typer.Context, timeout: float = 10, interval: float = 0.5,
+                    region: RegionOption = "0,0,1,1", orientation: OrientationOption = None,
+                    as_json: JsonOption = False) -> None:
+    """Wait for two consecutive identical pixel samples."""
+    _workflow(ctx, as_json, timeout=timeout, interval=interval, region=region, orientation=orientation)
+
+
+@input_app.command("tap-text")
+def cmd_tap_text(ctx: typer.Context, text: str, exact: ExactOption = False, nth: NthOption = 1,
+                 region: RegionOption = "0,0,1,1", orientation: OrientationOption = None,
+                 as_json: JsonOption = False) -> None:
+    """Tap the requested case-insensitive substring or exact OCR label."""
+    _workflow(ctx, as_json, text=text, exact=exact, nth=nth, region=region, orientation=orientation)
+
+
+@input_app.command("scroll")
+def cmd_scroll(
+    ctx: typer.Context,
+    direction: Annotated[SwipeDirection, typer.Argument(help="Content to reveal, opposite to finger motion.")],
+    until: Annotated[Optional[str], typer.Option("--until", help="Stop at this label.")] = None,
+    collect: Annotated[bool, typer.Option("--collect", help="Collect distinct labels in order.")] = False,
+    exact: ExactOption = False, nth: NthOption = 1, amount: float = 0.5, max_scrolls: int = 10,
+    interval: float = 0.5, region: RegionOption = "0,0,1,1", orientation: OrientationOption = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Scroll once or walk a list until a match, two unchanged frames or the limit."""
+    _workflow(ctx, as_json, text=until, exact=exact, nth=nth, direction=direction, collect=collect,
+              max_scrolls=max_scrolls, amount=amount, interval=interval, region=region, orientation=orientation)
+
+
+@input_app.command("home")
+@input_app.command("app-switcher")
+def cmd_navigate(ctx: typer.Context, as_json: JsonOption = False) -> None:
+    """Show the Home Screen or the app switcher."""
+    _workflow(ctx, as_json)
+
+
+@app_cmd.command("open")
+def cmd_open(ctx: typer.Context, name: str, as_json: JsonOption = False) -> None:
+    """Open an installed app by exact name or bundle identifier."""
+    _workflow(ctx, as_json, text=name)
+
+
+@input_app.command("long-press")
+def cmd_long_press(ctx: typer.Context, x: float, y: float, duration: float = 0.8,
+                   coord: CoordSystem = CoordSystem.PX, screenshot: Optional[Path] = None,
+                   orientation: OrientationOption = None, as_json: JsonOption = False) -> None:
+    """Hold a point for the requested duration in seconds."""
+    if not 0 < duration <= 60:
+        _fail(ctx, "input.long-press", IosCliError(ExitCode.VALIDATION_ERROR, "INVALID_DURATION",
+                                                  "Use a duration in (0, 60]."), as_json_override=as_json)
+    cmd_input_tap(ctx, x, y, coord, screenshot, orientation, duration, as_json)
+
+
 @input_app.command("tap")
 def cmd_input_tap(
     ctx: typer.Context,
@@ -397,9 +491,9 @@ def cmd_input_tap(
                 return await pmd3.tap(rsd, hx, hy, hold=hold), tn
 
         res, tname = asyncio.run(_run())
-        _emit(ctx, "input.tap", data=res, udid=udid, transport=tname, as_json_override=as_json)
+        _emit(ctx, f"input.{ctx.info_name}", data=res, udid=udid, transport=tname, as_json_override=as_json)
     except IosCliError as exc:
-        _fail(ctx, "input.tap", exc, udid=udid, transport=tname, as_json_override=as_json)
+        _fail(ctx, f"input.{ctx.info_name}", exc, udid=udid, transport=tname, as_json_override=as_json)
 
 
 @input_app.command("drag")

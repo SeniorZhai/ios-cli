@@ -118,8 +118,10 @@ class IosCliError(Exception):
         *,
         hint: Optional[str] = None,
         retryable: bool = False,
+        data: Any = None,
     ) -> None:
         super().__init__(message)
+        self.data = data
         self.exit_code = exit_code
         self.code = code
         self.message = message

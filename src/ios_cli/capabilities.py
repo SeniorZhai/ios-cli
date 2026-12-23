@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import click
 import typer
 
 from ios_cli import __version__
@@ -14,6 +13,15 @@ COMMAND_BACKENDS: dict[str, str] = {
     "devices": "devicectl",
     "state": "devicectl",
     "capabilities": "local",
+    "screen read": "devicectl+vision",
+    "screen wait-text": "devicectl+vision",
+    "screen wait-stable": "devicectl",
+    "input tap-text": "devicectl+vision+pymobiledevice3",
+    "input long-press": "pymobiledevice3",
+    "input scroll": "devicectl+vision+pymobiledevice3",
+    "input home": "pymobiledevice3",
+    "input app-switcher": "pymobiledevice3",
+    "app open": "devicectl",
     "screen capture": "devicectl|pymobiledevice3+vision",
     "screen resolve": "local+vision",
     "input tap": "pymobiledevice3",
@@ -60,7 +68,7 @@ def _collect_click_commands(group: Any, prefix: str = "") -> list[dict[str, Any]
                     {
                         "name": p.name,
                         "opts": list(p.opts),
-                        "kind": "option" if isinstance(p, click.Option) else "argument",
+                        "kind": "option" if any(opt.startswith("-") for opt in p.opts) else "argument",
                         "required": bool(p.required),
                     }
                 )

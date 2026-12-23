@@ -402,7 +402,7 @@ class Pmd3Backend:
                 await asyncio.sleep(inter_delay)
         return {"action": "key", "key": key_lower, "count": count}
 
-    async def press_button(self, rsd: Any, button_name: str, *, hold: float = 0.08) -> dict[str, Any]:
+    async def press_button(self, rsd: Any, button_name: str, *, hold: float = 0.08, count: int = 1) -> dict[str, Any]:
         btn = button_name.lower()
         mapping = HARDWARE_BUTTONS.get(btn)
         if mapping is None:
@@ -417,9 +417,11 @@ class Pmd3Backend:
         page, code = mapping
         try:
             async with indigo_cls(rsd) as svc:
-                await svc.send_button(page, code, HID_BUTTON_STATE_DOWN)
-                await asyncio.sleep(hold)
-                await svc.send_button(page, code, HID_BUTTON_STATE_UP)
+                for _ in range(count):
+                    await svc.send_button(page, code, HID_BUTTON_STATE_DOWN)
+                    await asyncio.sleep(hold)
+                    await svc.send_button(page, code, HID_BUTTON_STATE_UP)
+                    await asyncio.sleep(0.1)
         except Exception as exc:
             raise map_pmd3_exception(exc) from exc
         return {"action": "button", "button": btn}

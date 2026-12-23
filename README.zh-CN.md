@@ -61,6 +61,25 @@ chmod 0755 ~/.local/bin/ios
 | `ios app ls\|pull\|push` | `devicectl` | App / AppGroup / 临时目录 / 崩溃日志沙盒文件读写 |
 | `ios skill show\|install` | local | 输出或安装内置 Agent `SKILL.md` |
 
+## 逐步操作与验证
+
+先说预期变化，做一步，验证一步。例如预期进入账户页，点击账户后等待个人资料标题出现。验证失败就重新读屏，再决定是否重试。
+
+```bash
+ios screen read --json
+ios input tap-text 账户 --exact --nth 1 --json
+ios screen wait-text 个人资料 --timeout 8 --json
+ios screen wait-stable --interval 0.5 --timeout 8 --json
+ios input long-press 120 360 --duration 0.8 --json
+ios input scroll down --until 隐私 --max-scrolls 6 --json
+ios input scroll down --collect --region 0,0.1,1,0.9 --json
+ios input home --json
+ios input app-switcher --json
+ios app open 设置 --json
+```
+
+读屏返回文字和截图像素中心。默认忽略大小写按子串匹配，`--exact` 匹配整行，`--nth` 在每屏从 1 开始计数。未命中退出 6 并返回 `data.visible`。画面稳定指连续两次采样像素相同。`--region` 按左、上、右、下给出 0 到 1 的比例，限制文字中心与手势范围。`scroll down` 查看下方内容，对应手指 `swipe up`。默认滚动一次，加 `--until` 或 `--collect` 会先检查当前画面，命中、连续两次画面未变或达到上限（默认 10 次）即停。列表按首次出现顺序去重。CoreDevice 通过已装应用的完整名称或 bundle ID 打开应用，保留运行状态，重名列出候选并退出 2。
+
 ## Vision OCR 标框与定位工作流
 
 ```bash

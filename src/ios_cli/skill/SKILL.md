@@ -15,6 +15,12 @@ description: Control physical iOS devices from the command line using `ios` (bui
 - **No blind landscape guesses**: When converting `px`/`pt`/`norm` coordinates on a landscape screenshot without orientation metadata, `ios` fails closed (exit `6`) until `--orientation landscapeLeft|landscapeRight` is provided.
 - **Sensitive inputs**: Use `ios input text --stdin --secret` when entering passwords, PINs, or tokens so values are not logged or echoed in JSON output.
 
+## Verify each action
+
+State the expected visible change before acting. Take one step and verify that change before continuing. For example, run `ios input tap-text Account --exact --nth 1 --json` then `ios screen wait-text Profile --timeout 8 --json`. Matching defaults to case-insensitive substrings. On exit 6 inspect `data.visible` or `ios screen read --json` for fresh pixel centers. For animation use `ios screen wait-stable --timeout 8`, then check the result. Never replay an uncertain action blindly.
+
+Use `ios input long-press X Y --duration 0.8`, `ios input home`, `ios input app-switcher` and `ios app open Settings` (CoreDevice resolves installed names and reports ambiguous candidates). `ios input scroll down --until Privacy --max-scrolls 6` reveals lower content, equivalent to finger motion up. `ios input scroll down --collect --region 0,0.1,1,0.9` deduplicates visible labels within normalized left,top,right,bottom. Check the stop reason. Two unchanged scrolls suggest an end but can also indicate the wrong region.
+
 ## Quick Workflow
 
 ### 1. Discover Devices and State

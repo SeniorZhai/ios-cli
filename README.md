@@ -61,6 +61,25 @@ chmod 0755 ~/.local/bin/ios
 | `ios app ls\|pull\|push` | `devicectl` | App / AppGroup / Temp / Crash sandbox file operations |
 | `ios skill show\|install` | local | Print or install the bundled `SKILL.md` for AI agents |
 
+## Agent workflows
+
+State the change you expect, take one action, then verify it. For example, expect the Account page, tap its label and wait for its heading. If verification fails, read the screen before retrying.
+
+```bash
+ios screen read --json
+ios input tap-text Account --exact --nth 1 --json
+ios screen wait-text Profile --timeout 8 --json
+ios screen wait-stable --interval 0.5 --timeout 8 --json
+ios input long-press 120 360 --duration 0.8 --json
+ios input scroll down --until Privacy --max-scrolls 6 --json
+ios input scroll down --collect --region 0,0.1,1,0.9 --json
+ios input home --json
+ios input app-switcher --json
+ios app open Settings --json
+```
+
+Read returns OCR labels with screenshot pixel centers. Matching ignores case and uses substrings unless you pass `--exact`. Occurrences start at 1 on each screen. A miss exits 6 with `data.visible`. Stability compares consecutive pixel samples. Regions are normalized left,top,right,bottom and constrain both label centers and gestures. `scroll down` reveals lower content, like a finger `swipe up`. Scroll once by default. With `--until` or `--collect`, inspect the initial frame and stop at a match, two unchanged scrolls or the limit (10). Collection preserves first-seen order. CoreDevice opens an exact installed name or bundle ID without terminating the app. Duplicate names return candidates (exit 2).
+
 ## Vision OCR Annotation Workflow
 
 ```bash
