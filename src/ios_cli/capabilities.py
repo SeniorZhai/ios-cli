@@ -68,7 +68,7 @@ def _collect_click_commands(group: Any, prefix: str = "") -> list[dict[str, Any]
                 params.append(
                     {
                         "name": p.name,
-                        "opts": list(p.opts),
+                        "opts": [*p.opts, *p.secondary_opts],
                         "kind": "option" if any(opt.startswith("-") for opt in p.opts) else "argument",
                         "required": bool(p.required),
                     }

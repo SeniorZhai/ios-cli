@@ -83,7 +83,7 @@ app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
 )
-screen_app = typer.Typer(help="Capture and annotate device screenshots; resolve UI coordinates.", no_args_is_help=True)
+screen_app = typer.Typer(help="Capture, annotate, read, resolve and wait for screen changes.", no_args_is_help=True)
 input_app = typer.Typer(help="Inject touch, drag, swipe, keyboard, and hardware button input.", no_args_is_help=True)
 device_app = typer.Typer(help="Control device appearance, orientation, and pasteboard.", no_args_is_help=True)
 app_cmd = typer.Typer(help="Build, install, launch, stop, and inspect apps and sandbox files.", no_args_is_help=True)
@@ -222,7 +222,9 @@ def _version_callback(value: bool) -> None:
 @app.callback()
 def root_callback(
     ctx: typer.Context,
-    udid: Annotated[Optional[str], typer.Option("--udid", envvar="IOS_UDID", help="Target device UDID.")] = None,
+    udid: Annotated[Optional[str], typer.Option(
+        "--udid", envvar="IOS_UDID", help="Target a UDID. By default, select the only device marked physical."
+    )] = None,
     transport: Annotated[TransportMode, typer.Option("--transport", help="RSD tunnel transport.")] = TransportMode.AUTO,
     as_json: Annotated[bool, typer.Option("--json", help="Emit structured JSON envelope.")] = False,
     timeout: Annotated[float, typer.Option("--timeout", help="Command timeout in seconds.")] = 60.0,
@@ -247,7 +249,7 @@ def cmd_devices(
     ctx: typer.Context,
     as_json: Annotated[bool, typer.Option("--json", help="Emit structured JSON envelope.")] = False,
 ) -> None:
-    """List connected and paired iOS devices."""
+    """List connected and paired iOS devices, including simulators."""
     cfg = _cfg(ctx)
     backend = DeviceCtlBackend(timeout=cfg.timeout)
     try:
@@ -443,7 +445,7 @@ def cmd_wait_text(ctx: typer.Context, text: str, exact: ExactOption = False, nth
 def cmd_wait_stable(ctx: typer.Context, timeout: float = 10, interval: float = 0.5,
                     region: RegionOption = "0,0,1,1", orientation: OrientationOption = None,
                     as_json: JsonOption = False) -> None:
-    """Wait for two consecutive identical pixel samples."""
+    """Wait for two identical pixel samples in a row. Exclude animations with --region."""
     _workflow(ctx, as_json, timeout=timeout, interval=interval, region=region, orientation=orientation)
 
 
@@ -486,7 +488,7 @@ def cmd_navigate(ctx: typer.Context, as_json: JsonOption = False) -> None:
 
 @app_cmd.command("open")
 def cmd_open(ctx: typer.Context, name: str, as_json: JsonOption = False) -> None:
-    """Open an installed app by exact name or bundle identifier."""
+    """Open an installed app by exact localized name or bundle identifier."""
     _workflow(ctx, as_json, text=name)
 
 

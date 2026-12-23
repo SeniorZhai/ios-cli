@@ -76,6 +76,9 @@ def test_capabilities_manifest_strictly_matches_registered_cli_commands() -> Non
     assert manifest_names == actual_names
     assert set(COMMAND_BACKENDS.keys()) == actual_names
     assert all(c["backend"] != "unknown" for c in manifest["commands"])
+    options = {c["name"]: {opt for p in c["params"] for opt in p["opts"]} for c in manifest["commands"]}
+    assert {"--code-sign", "--no-code-sign"} <= options["app build"]
+    assert {"--terminate-existing", "--no-terminate-existing"} <= options["app launch"]
 
 
 def test_cli_batch_missing_file_returns_json_exit_2() -> None:

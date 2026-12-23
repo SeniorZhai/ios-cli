@@ -17,9 +17,12 @@ description: Control physical iOS devices from the command line using `ios` (bui
 
 ## Verify each action
 
-State the expected visible change before acting. Take one step and verify that change before continuing. For example, run `ios input tap-text Account --exact --nth 1 --json` then `ios screen wait-text Profile --timeout 8 --json`. Matching defaults to case-insensitive substrings. On exit 6 inspect `data.visible` or `ios screen read --json` for fresh pixel centers. For animations use `ios screen wait-stable --timeout 8`, then check the result. On the Home Screen, the Clock icon's moving second hand (or other animated widgets) keeps changing pixels and can cause full-screen `wait-stable` to time out; narrow the area with `--region` or use `ios screen wait-text` instead. Never replay an uncertain action blindly.
+State the expected visible change before acting. Take one step and verify that change before continuing. For example, run `ios input tap-text Account --exact --nth 1 --json` then `ios screen wait-text Profile --timeout 8 --json`. Matching defaults to case-insensitive substrings. On exit 6 inspect `data.visible` or `ios screen read --json` for fresh pixel centers. Never replay an uncertain action blindly.
 
-Use `ios input long-press X Y --duration 0.8`, `ios input home`, `ios input app-switcher` and `ios app open <name_or_bundle_id>`. `app open` matches installed app names in the phone's system language (for example, `设置` on a Chinese iPhone rather than `Settings`) and reports ambiguous candidates; if unsure of the localized name, pass the bundle identifier directly (for example, `com.apple.Preferences`). `ios input scroll down --until Privacy --max-scrolls 6` reveals lower content, equivalent to finger motion up. `ios input scroll down --collect --region 0,0.1,1,0.9` deduplicates visible labels within normalized left,top,right,bottom. Check the stop reason. Two unchanged scrolls suggest an end but can also indicate the wrong region. `ios input back` is unsupported on iOS (exit `2`, `UNSUPPORTED_CAPABILITY`); never fake it with a blind gesture.
+- Use `ios screen wait-stable --timeout 8` for two identical pixel samples. The Home Screen Clock icon's moving second hand can cause full-screen waits to time out. Exclude animations with `--region` or use `ios screen wait-text` for the expected label. Allow time for capture and any OCR compilation and recognition.
+- Use `ios input long-press X Y --duration 0.8`, `ios input home` and `ios input app-switcher` for navigation. `ios input back` reports `UNSUPPORTED_CAPABILITY` (exit 2). Never substitute a blind gesture.
+- `ios app open` matches the full app name in the phone's system language, such as `设置` on a Chinese iPhone. Check candidates on an ambiguous match. When unsure, use a bundle ID, for example `ios app open com.apple.Preferences`.
+- `ios input scroll down --until Privacy --max-scrolls 6` reveals lower content, equivalent to finger motion up. `ios input scroll down --collect --region 0,0.1,1,0.9` deduplicates visible labels within normalized left,top,right,bottom. Check the stop reason. Two unchanged scrolls suggest an end but can also indicate the wrong region.
 
 ## Quick Workflow
 
@@ -31,7 +34,7 @@ ios state --json
 ios capabilities --json
 ```
 
-Without `--udid` or `IOS_UDID`, `ios` auto-selects only a single physical device (ignoring simulators, including shutdown ones). `ios devices` still lists all devices, and explicit `--udid <udid>` or `IOS_UDID=<udid>` selects any listed device. When multiple physical devices are connected, pass `--udid <udid>` or export `IOS_UDID=<udid>`.
+Without `--udid` or `IOS_UDID`, commands select the only device marked `physical`. With zero or multiple such devices, expect exit 3. `ios devices` still lists simulators and devices of unknown type. To target a listed device explicitly, use `ios --udid <udid> state --json` or set `IOS_UDID`.
 
 ### 2. Capture Annotated Screenshot and Resolve UI Targets
 

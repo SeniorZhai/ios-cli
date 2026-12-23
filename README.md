@@ -6,7 +6,7 @@ An agent-friendly CLI for controlling physical iOS devices on macOS. Built on `p
 
 ## Highlights
 
-- **Consistent Agent Contract**: Every command supports `--json` returning `{ok, command, udid, transport, data, error}` with deterministic exit codes (`0`, `2`–`7`).
+- **Consistent Agent Contract**: All commands except `ios skill show` (plain Markdown) support `--json` and return `{ok, command, udid, transport, data, error}` with deterministic exit codes (`0`, `2`–`7`).
 - **Best-of-Both Backends**: Uses `xcrun devicectl --json-output -` for device discovery, state, app lifecycle, sandbox file transfers, and single screenshots; uses `pymobiledevice3` CoreDevice/HID for touch, drag, swipe, multi-touch, virtual keyboard, CJK/Unicode paste input, hardware buttons, rotation, appearance, and batch sessions.
 - **Root-Free Tunnel Routing**: Automatically falls back across `userspace` → `native` → `tunneld` (`--transport auto|userspace|native|tunneld`).
 - **Zero-Heavy-Dependency Screenshot Annotation**: Compiles and caches a tiny native Swift `Vision.framework` OCR helper (`zh-Hans` + `en-US`) keyed by source SHA-256, draws `#1..#N` boxes with Pillow, and stores coordinates in both `<path>.regions.json` and the PNG `tEXt` chunk (`ios-cli-regions`).
@@ -48,20 +48,22 @@ chmod 0755 ~/.local/bin/ios
 
 | Command | Backend | Purpose |
 |---|---|---|
-| `ios devices` | `devicectl` | List connected / paired iOS devices (including simulators; auto-selection picks a single physical device when `--udid` is omitted) |
+| `ios devices` | `devicectl` | List connected / paired iOS devices, including simulators |
 | `ios state` | `devicectl` | Inspect device details, lock state, appearance, displays, DDI (graceful degradation) |
 | `ios capabilities --json` | local | Machine-readable CLI commands, parameters, backends, and exit codes |
 | `ios screen capture -o <png> [--annotate] [--fast]` | `devicectl` / `pmd3` + Vision | Capture PNG and optionally run Vision OCR + Pillow `#1..#N` boxes |
 | `ios screen resolve --from <png\|json> (--string\|--text\|--regex\|--id)` | local | Resolve UI coordinates in `px\|pt\|norm\|hid` |
-| `ios screen read\|wait-text\|wait-stable` | `devicectl` + Vision | Read OCR labels with pixel centers, wait for a label, or wait for pixel stability |
+| `ios screen read\|wait-text\|wait-stable` | `devicectl` + optional Vision | Read OCR labels with pixel centers, wait for a label, or wait for pixel stability |
 | `ios input tap-text\|long-press\|scroll\|home\|app-switcher\|back` | `devicectl` + Vision / `pmd3` HID | Tap by OCR label, long-press, scroll lists, navigate Home/App Switcher (`input back` reports unsupported, exit `2`) |
 | `ios input tap\|drag\|swipe\|multi-tap\|multi-drag` | `pmd3` HID | Inject physical touchscreen gestures (`0..65535`) |
 | `ios input text\|key\|button\|batch` | `pmd3` HID / Pasteboard | Type ASCII or Unicode (`Cmd+V`), press keys/buttons, or batch inside one `touch_session` |
 | `ios device appearance\|rotate\|pasteboard` | `pmd3` | Get/set dark/light mode, rotate 90°, read/write pasteboard |
-| `ios app open\|list\|install\|uninstall\|launch\|stop\|signal\|open-url` | `devicectl` | App lifecycle management (`app open` by localized name or bundle ID; preserve-data install by default) |
+| `ios app open\|list\|install\|uninstall\|launch\|stop\|signal\|open-url` | `devicectl` | Open by localized name or bundle ID, manage apps and preserve data on install |
 | `ios app build --project\|--workspace ... --scheme ...` | `xcodebuild` | Build `ARCHS=arm64` device `.app` bundle and report artifact path |
 | `ios app ls\|pull\|push` | `devicectl` | App / AppGroup / Temp / Crash sandbox file operations |
 | `ios skill show\|install` | local | Print or install the bundled `SKILL.md` for AI agents |
+
+Without `--udid` or `IOS_UDID`, commands select a device only if `devicectl` marks exactly one as `physical`. Simulators and devices with unknown type remain listed. Zero or multiple physical devices cause exit 3. Use `ios --udid <udid> state` to select a device explicitly.
 
 ## Agent workflows
 
@@ -80,7 +82,11 @@ ios input app-switcher --json
 ios app open com.apple.Preferences --json
 ```
 
-Read returns OCR labels with screenshot pixel centers. Matching ignores case and uses substrings unless you pass `--exact`. Occurrences start at 1 on each screen. A miss exits 6 with `data.visible`. Stability compares consecutive pixel samples; on the Home Screen, the Clock app icon's live second hand (or other animated widgets) can cause full-screen `wait-stable` to time out, so pass `--region` to exclude animated areas or use `wait-text` instead. Regions are normalized left,top,right,bottom and constrain both label centers and gestures. `scroll down` reveals lower content, like a finger `swipe up`. Scroll once by default. With `--until` or `--collect`, inspect the initial frame and stop at a match, two unchanged scrolls or the limit (10). Collection preserves first-seen order. `app open` matches installed app names in the device's system language (for example, `设置` on a Chinese iPhone rather than `Settings`) without terminating the app; when unsure of the localized name, pass the bundle identifier (such as `com.apple.Preferences`). Duplicate names return candidates (exit 2). `input back` is unsupported on iOS and exits 2 (`UNSUPPORTED_CAPABILITY`) without simulating a gesture.
+- `screen read` returns OCR labels and their pixel centers. Matches ignore case and use substrings unless you pass `--exact`. Occurrences start at 1 on each screen. A text miss exits 6 with the last labels in `data.visible`.
+- `wait-stable` requires two identical consecutive pixel samples. In testing, the moving second hand on the Home Screen Clock icon caused full-screen waits to time out. Use `--region` to exclude animations or `wait-text` to wait for a label. The wait commands' `--timeout` includes device discovery, capture and any OCR compilation and recognition.
+- `--region` takes normalized left,top,right,bottom bounds for label centers and scrolling. `scroll down` reveals lower content, like a finger `swipe up`. The default is one scroll. With `--until` or `--collect`, the command checks the initial frame and stops at a match, two unchanged scrolls or the limit (10). Collection preserves first-seen order.
+- `app open` matches the full app name in the phone's system language, such as `设置` on a Chinese iPhone. When unsure, use a bundle ID such as `com.apple.Preferences`. The app keeps its running state. Duplicate names return candidates and exit 2.
+- iOS has no system Back command. `input back` returns `UNSUPPORTED_CAPABILITY` and exits 2 without sending a gesture.
 
 ## Vision OCR Annotation Workflow
 
