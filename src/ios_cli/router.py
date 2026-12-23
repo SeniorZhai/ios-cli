@@ -12,11 +12,15 @@ from ios_cli.models import DeviceSummary, ExitCode, IosCliError, TransportMode
 from ios_cli.security.redact import redact_text
 
 
+def _is_physical_device(device: DeviceSummary) -> bool:
+    return device.reality is None or device.reality.strip().lower() == "physical"
+
+
 def resolve_udid(
     explicit_udid: Optional[str],
     devices: list[DeviceSummary],
 ) -> str:
-    """Resolve target device UDID from --udid, IOS_UDID, or single connected device."""
+    """Resolve target device UDID from --udid, IOS_UDID, or single physical device."""
     target = (explicit_udid or os.environ.get("IOS_UDID") or "").strip()
     if target:
         if not devices:
@@ -31,7 +35,16 @@ def resolve_udid(
             hint="Run `ios devices` to inspect connected devices and their UDIDs.",
         )
 
-    if len(devices) == 0:
+    physical_devices = [d for d in devices if _is_physical_device(d)]
+    if len(physical_devices) == 0:
+        if devices:
+            raise IosCliError(
+                ExitCode.DEVICE_OR_ENV_ERROR,
+                "DEVICE_NOT_FOUND",
+                "No physical iOS device found (only non-physical devices detected).",
+                hint="Connect a paired physical iPhone via USB or Wi-Fi, or pass --udid <udid> explicitly.",
+                retryable=True,
+            )
         raise IosCliError(
             ExitCode.DEVICE_OR_ENV_ERROR,
             "DEVICE_NOT_FOUND",
@@ -39,15 +52,15 @@ def resolve_udid(
             hint="Connect a paired iPhone via USB or Wi-Fi and ensure it is trusted.",
             retryable=True,
         )
-    if len(devices) > 1:
-        choices = ", ".join(f"{d.name or 'unnamed'} ({d.udid})" for d in devices)
+    if len(physical_devices) > 1:
+        choices = ", ".join(f"{d.name or 'unnamed'} ({d.udid})" for d in physical_devices)
         raise IosCliError(
             ExitCode.DEVICE_OR_ENV_ERROR,
             "DEVICE_AMBIGUOUS",
-            f"Multiple iOS devices detected ({len(devices)}): {choices}.",
+            f"Multiple physical iOS devices detected ({len(physical_devices)}): {choices}.",
             hint="Specify --udid <udid> or set the IOS_UDID environment variable.",
         )
-    return devices[0].udid
+    return physical_devices[0].udid
 
 
 async def _open_userspace_tunnel(udid: Optional[str]) -> tuple[Any, Callable[[], Awaitable[None]]]:

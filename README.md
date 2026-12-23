@@ -48,15 +48,17 @@ chmod 0755 ~/.local/bin/ios
 
 | Command | Backend | Purpose |
 |---|---|---|
-| `ios devices` | `devicectl` | List connected / paired iOS devices |
+| `ios devices` | `devicectl` | List connected / paired iOS devices (including simulators; auto-selection picks a single physical device when `--udid` is omitted) |
 | `ios state` | `devicectl` | Inspect device details, lock state, appearance, displays, DDI (graceful degradation) |
 | `ios capabilities --json` | local | Machine-readable CLI commands, parameters, backends, and exit codes |
 | `ios screen capture -o <png> [--annotate] [--fast]` | `devicectl` / `pmd3` + Vision | Capture PNG and optionally run Vision OCR + Pillow `#1..#N` boxes |
 | `ios screen resolve --from <png\|json> (--string\|--text\|--regex\|--id)` | local | Resolve UI coordinates in `px\|pt\|norm\|hid` |
+| `ios screen read\|wait-text\|wait-stable` | `devicectl` + Vision | Read OCR labels with pixel centers, wait for a label, or wait for pixel stability |
+| `ios input tap-text\|long-press\|scroll\|home\|app-switcher\|back` | `devicectl` + Vision / `pmd3` HID | Tap by OCR label, long-press, scroll lists, navigate Home/App Switcher (`input back` reports unsupported, exit `2`) |
 | `ios input tap\|drag\|swipe\|multi-tap\|multi-drag` | `pmd3` HID | Inject physical touchscreen gestures (`0..65535`) |
 | `ios input text\|key\|button\|batch` | `pmd3` HID / Pasteboard | Type ASCII or Unicode (`Cmd+V`), press keys/buttons, or batch inside one `touch_session` |
 | `ios device appearance\|rotate\|pasteboard` | `pmd3` | Get/set dark/light mode, rotate 90°, read/write pasteboard |
-| `ios app list\|install\|uninstall\|launch\|stop\|signal\|open-url` | `devicectl` | App lifecycle management (preserve-data install by default) |
+| `ios app open\|list\|install\|uninstall\|launch\|stop\|signal\|open-url` | `devicectl` | App lifecycle management (`app open` by localized name or bundle ID; preserve-data install by default) |
 | `ios app build --project\|--workspace ... --scheme ...` | `xcodebuild` | Build `ARCHS=arm64` device `.app` bundle and report artifact path |
 | `ios app ls\|pull\|push` | `devicectl` | App / AppGroup / Temp / Crash sandbox file operations |
 | `ios skill show\|install` | local | Print or install the bundled `SKILL.md` for AI agents |
@@ -75,10 +77,10 @@ ios input scroll down --until Privacy --max-scrolls 6 --json
 ios input scroll down --collect --region 0,0.1,1,0.9 --json
 ios input home --json
 ios input app-switcher --json
-ios app open Settings --json
+ios app open com.apple.Preferences --json
 ```
 
-Read returns OCR labels with screenshot pixel centers. Matching ignores case and uses substrings unless you pass `--exact`. Occurrences start at 1 on each screen. A miss exits 6 with `data.visible`. Stability compares consecutive pixel samples. Regions are normalized left,top,right,bottom and constrain both label centers and gestures. `scroll down` reveals lower content, like a finger `swipe up`. Scroll once by default. With `--until` or `--collect`, inspect the initial frame and stop at a match, two unchanged scrolls or the limit (10). Collection preserves first-seen order. CoreDevice opens an exact installed name or bundle ID without terminating the app. Duplicate names return candidates (exit 2).
+Read returns OCR labels with screenshot pixel centers. Matching ignores case and uses substrings unless you pass `--exact`. Occurrences start at 1 on each screen. A miss exits 6 with `data.visible`. Stability compares consecutive pixel samples; on the Home Screen, the Clock app icon's live second hand (or other animated widgets) can cause full-screen `wait-stable` to time out, so pass `--region` to exclude animated areas or use `wait-text` instead. Regions are normalized left,top,right,bottom and constrain both label centers and gestures. `scroll down` reveals lower content, like a finger `swipe up`. Scroll once by default. With `--until` or `--collect`, inspect the initial frame and stop at a match, two unchanged scrolls or the limit (10). Collection preserves first-seen order. `app open` matches installed app names in the device's system language (for example, `设置` on a Chinese iPhone rather than `Settings`) without terminating the app; when unsure of the localized name, pass the bundle identifier (such as `com.apple.Preferences`). Duplicate names return candidates (exit 2). `input back` is unsupported on iOS and exits 2 (`UNSUPPORTED_CAPABILITY`) without simulating a gesture.
 
 ## Vision OCR Annotation Workflow
 

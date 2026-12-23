@@ -42,6 +42,93 @@ def test_resolve_udid_single_empty_ambiguous_and_env(monkeypatch: pytest.MonkeyP
     assert resolve_udid(None, [d1, d2]) == "TEST-UDID-0002"
 
 
+def test_resolve_udid_auto_selects_physical_only_and_keeps_explicit_simulator(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("IOS_UDID", raising=False)
+    phone1 = DeviceSummary(udid="PHYS-0001", name="iPhone 17", reality="physical")
+    phone2 = DeviceSummary(udid="PHYS-0002", name="iPhone 16", reality="physical")
+    sim1 = DeviceSummary(udid="SIM-0001", name="iPhone 17 Pro Sim", reality="simulated", tunnel_state="unavailable")
+    sim2 = DeviceSummary(udid="SIM-0002", name="iPad Sim", reality="simulated", tunnel_state="unavailable")
+
+    # Simulators only -> DEVICE_NOT_FOUND (neither auto-selected nor ambiguous)
+    for only_sims in ([sim1], [sim1, sim2]):
+        with pytest.raises(IosCliError) as exc_sim:
+            resolve_udid(None, only_sims)
+        assert exc_sim.value.exit_code == ExitCode.DEVICE_OR_ENV_ERROR
+        assert exc_sim.value.code == "DEVICE_NOT_FOUND"
+
+    # Single physical mixed with shutdown simulators -> auto-select physical device
+    assert resolve_udid(None, [sim1, phone1, sim2]) == "PHYS-0001"
+
+    # Multiple physical devices (with or without simulators) -> DEVICE_AMBIGUOUS listing physical only
+    with pytest.raises(IosCliError) as exc_multi:
+        resolve_udid(None, [phone1, sim1, phone2])
+    assert exc_multi.value.exit_code == ExitCode.DEVICE_OR_ENV_ERROR
+    assert exc_multi.value.code == "DEVICE_AMBIGUOUS"
+    assert "PHYS-0001" in exc_multi.value.message
+    assert "PHYS-0002" in exc_multi.value.message
+    assert "SIM-0001" not in exc_multi.value.message
+
+    # Explicit --udid or IOS_UDID still resolves simulators unchanged
+    assert resolve_udid("SIM-0001", [phone1, sim1]) == "SIM-0001"
+    monkeypatch.setenv("IOS_UDID", "SIM-0002")
+    assert resolve_udid(None, [phone1, sim2]) == "SIM-0002"
+
+
+def test_devicectl_lists_simulators_and_cli_auto_selects_physical_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    from typer.testing import CliRunner
+
+    from ios_cli import cli
+
+    monkeypatch.delenv("IOS_UDID", raising=False)
+    sample_devices = [
+        {
+            "identifier": "CORE-SIM-1",
+            "hardwareProperties": {"udid": "SIM-SHUTDOWN-1", "productType": "iPhone17,2", "reality": "simulated"},
+            "deviceProperties": {"name": "iPhone 17 Pro (Shutdown)", "osVersionNumber": "27.3"},
+            "connectionProperties": {"tunnelState": "unavailable"},
+        },
+        {
+            "identifier": "CORE-PHYS-1",
+            "properties": {
+                "hardware": {"udid": "PHYS-REAL-1", "productType": "iPhone17,1", "reality": "physical"},
+                "device": {"name": "Real iPhone", "osVersionNumber": "27.3"},
+                "connection": {"transportType": "wired", "tunnelState": "connected"},
+            },
+        },
+    ]
+
+    def fake_run_json(self: DeviceCtlBackend, args: list[str], **_kwargs: Any) -> dict[str, Any]:
+        if args == ["list", "devices"]:
+            return {"info": {"outcome": "success"}, "result": {"devices": sample_devices}}
+        if args[:3] == ["device", "info", "details"]:
+            return {"info": {"outcome": "success"}, "result": {"udid": args[-1]}}
+        return {"info": {"outcome": "success"}, "result": {}}
+
+    monkeypatch.setattr(DeviceCtlBackend, "_run_json", fake_run_json)
+    runner = CliRunner()
+
+    # `ios devices` continues listing simulators alongside physical devices
+    res_devices = runner.invoke(cli.app, ["devices", "--json"])
+    assert res_devices.exit_code == 0, res_devices.stdout
+    body_devices = json.loads(res_devices.stdout)
+    assert body_devices["data"]["count"] == 2
+    assert {d["udid"]: d["reality"] for d in body_devices["data"]["devices"]} == {
+        "SIM-SHUTDOWN-1": "simulated",
+        "PHYS-REAL-1": "physical",
+    }
+
+    # Without --udid, auto-selects only the physical device
+    res_state = runner.invoke(cli.app, ["state", "--json"])
+    assert res_state.exit_code == 0, res_state.stdout
+    body_state = json.loads(res_state.stdout)
+    assert body_state["udid"] == "PHYS-REAL-1"
+
+    # Explicit --udid still targets the simulator unchanged
+    res_sim_state = runner.invoke(cli.app, ["--udid", "SIM-SHUTDOWN-1", "state", "--json"])
+    assert res_sim_state.exit_code == 0, res_sim_state.stdout
+    assert json.loads(res_sim_state.stdout)["udid"] == "SIM-SHUTDOWN-1"
+
+
 @pytest.mark.asyncio
 async def test_open_rsd_tunnel_fallback_order_and_close() -> None:
     calls: list[str] = []

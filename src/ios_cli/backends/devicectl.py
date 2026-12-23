@@ -134,12 +134,15 @@ class DeviceCtlBackend:
         raw_devices = payload.get("result", {}).get("devices", [])
         devices: list[DeviceSummary] = []
         for item in raw_devices:
-            hw = item.get("hardwareProperties") or {}
-            dp = item.get("deviceProperties") or {}
-            cp = item.get("connectionProperties") or {}
+            props = item.get("properties") or {}
+            hw = item.get("hardwareProperties") or props.get("hardware") or {}
+            dp = item.get("deviceProperties") or props.get("device") or {}
+            cp = item.get("connectionProperties") or props.get("connection") or {}
             udid = hw.get("udid") or item.get("identifier") or ""
             if not udid:
                 continue
+            raw_reality = hw.get("reality") or (props.get("hardware") or {}).get("reality")
+            reality = str(raw_reality).strip() if raw_reality else None
             devices.append(
                 DeviceSummary(
                     udid=str(udid),
@@ -150,6 +153,7 @@ class DeviceCtlBackend:
                     connection_type=cp.get("transportType"),
                     pairing_state=cp.get("pairingState"),
                     tunnel_state=cp.get("tunnelState"),
+                    reality=reality,
                     available=cp.get("tunnelState") in ("connected", "available", None),
                 )
             )

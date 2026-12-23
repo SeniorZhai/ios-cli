@@ -97,6 +97,7 @@ class DeviceSummary(BaseModel):
     connection_type: Optional[str] = None
     pairing_state: Optional[str] = None
     tunnel_state: Optional[str] = None
+    reality: Optional[str] = None
     available: bool = True
 
 

@@ -48,15 +48,17 @@ chmod 0755 ~/.local/bin/ios
 
 | 命令 | 后端 | 说明 |
 |---|---|---|
-| `ios devices` | `devicectl` | 列出已连接/已配对 iOS 设备 |
+| `ios devices` | `devicectl` | 列出已连接/已配对 iOS 设备（含模拟器；未传 `--udid` 时自动选择仅匹配单台实体设备） |
 | `ios state` | `devicectl` | 查询设备详情、锁屏、外观、显示与 DDI 状态（隧道未就绪时优雅降级） |
 | `ios capabilities --json` | local | 机器可读能力清单（全部命令、参数、坐标系、后端归属与退出码） |
 | `ios screen capture -o <png> [--annotate] [--fast]` | `devicectl` / `pmd3` + Vision | 截屏并可选执行 Vision OCR + Pillow `#1..#N` 标框 |
 | `ios screen resolve --from <png\|json> (--string\|--text\|--regex\|--id)` | local | 反查目标坐标，输出 `px\|pt\|norm\|hid` |
+| `ios screen read\|wait-text\|wait-stable` | `devicectl` + Vision | 读屏文字与像素中心、等待文字出现或等待画面像素稳定 |
+| `ios input tap-text\|long-press\|scroll\|home\|app-switcher\|back` | `devicectl` + Vision / `pmd3` HID | 按文字点击、长按、按内容方向滚动、主屏/切换器（`input back` 明确报不支持，退出 `2`） |
 | `ios input tap\|drag\|swipe\|multi-tap\|multi-drag` | `pmd3` HID | 注入物理触摸屏手势（`0..65535`） |
 | `ios input text\|key\|button\|batch` | `pmd3` HID / 剪贴板 | 输入 ASCII 或中文/Unicode（`Cmd+V`）、按键/硬件键、单次 `touch_session` 批处理 |
 | `ios device appearance\|rotate\|pasteboard` | `pmd3` | 读写明暗外观、90° 旋转、读写剪贴板 |
-| `ios app list\|install\|uninstall\|launch\|stop\|signal\|open-url` | `devicectl` | App 列表、保数据覆盖安装、卸载、启停、发信号、打开 URL |
+| `ios app open\|list\|install\|uninstall\|launch\|stop\|signal\|open-url` | `devicectl` | 按系统语言名称或 bundle ID 打开应用，及 App 列表、保数据覆盖安装、卸载、启停、发信号、打开 URL |
 | `ios app build --project\|--workspace ... --scheme ...` | `xcodebuild` | 执行 `ARCHS=arm64` 真机编译并自动探测 `.app` 产物路径 |
 | `ios app ls\|pull\|push` | `devicectl` | App / AppGroup / 临时目录 / 崩溃日志沙盒文件读写 |
 | `ios skill show\|install` | local | 输出或安装内置 Agent `SKILL.md` |
@@ -75,10 +77,10 @@ ios input scroll down --until 隐私 --max-scrolls 6 --json
 ios input scroll down --collect --region 0,0.1,1,0.9 --json
 ios input home --json
 ios input app-switcher --json
-ios app open 设置 --json
+ios app open com.apple.Preferences --json
 ```
 
-读屏返回文字和截图像素中心。默认忽略大小写按子串匹配，`--exact` 匹配整行，`--nth` 在每屏从 1 开始计数。未命中退出 6 并返回 `data.visible`。画面稳定指连续两次采样像素相同。`--region` 按左、上、右、下给出 0 到 1 的比例，限制文字中心与手势范围。`scroll down` 查看下方内容，对应手指 `swipe up`。默认滚动一次，加 `--until` 或 `--collect` 会先检查当前画面，命中、连续两次画面未变或达到上限（默认 10 次）即停。列表按首次出现顺序去重。CoreDevice 通过已装应用的完整名称或 bundle ID 打开应用，保留运行状态，重名列出候选并退出 2。
+读屏返回文字和截图像素中心。默认忽略大小写按子串匹配，`--exact` 匹配整行，`--nth` 在每屏从 1 开始计数。未命中退出 6 并返回 `data.visible`。画面稳定指连续两次采样像素相同；实测主屏时钟图标的动态秒针（或其他动效组件）会持续变化像素，容易让全屏 `wait-stable` 超时，请改用 `--region` 避开动态区域或改用 `wait-text`。`--region` 按左、上、右、下给出 0 到 1 的比例，限制文字中心与手势范围。`scroll down` 查看下方内容，对应手指 `swipe up`。默认滚动一次，加 `--until` 或 `--collect` 会先检查当前画面，命中、连续两次画面未变或达到上限（默认 10 次）即停。列表按首次出现顺序去重。`app open` 按手机当前系统语言对应的已装应用名称精确匹配（例如中文系统下为 `设置` 而非 `Settings`），保留运行状态；不确定本地化名称时直接传 bundle ID（如 `com.apple.Preferences`），重名列出候选并退出 2。iOS 无系统返回键，`input back` 明确返回退出码 2（`UNSUPPORTED_CAPABILITY`），不以手势模拟。
 
 ## Vision OCR 标框与定位工作流
 
